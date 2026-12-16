@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>שעון</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="שעון">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ ברוכים הבאים ============ -->
+<section id="welcome" class="screen bright">
+  <div class="wrap center">
+    <div class="logo">
+      <svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="22" fill="none" stroke="#fff" stroke-width="3.5"/><path d="M32 20v12l8 5" fill="none" stroke="#f0736f" stroke-width="4" stroke-linecap="round"/></svg>
+    </div>
+    <h1>שיחת קסם</h1>
+    <p class="sub">הצופה בוחר קלף – והטלפון מצלצל ואומר אותו.</p>
+    <button class="big coral" data-role="performer">אני הקוסם</button>
+    <button class="big ghost" data-role="helper">אני העוזר</button>
+    <button class="link" data-act="install">התקנת האפליקציה</button>
+  </div>
+</section>
+
+<!-- ============ הכנה לקוסם ============ -->
+<section id="setupP" class="screen bright">
+  <div class="wrap">
+    <h2>מתכוננים</h2>
+    <ol class="steps">
+      <li><b>התקנה</b><span>שומרים את האפליקציה על מסך הבית – היא תיראה כמו שעון רגיל.</span>
+        <button class="btn" data-act="install">התקנת האפליקציה</button></li>
+      <li><b>שותף</b><span>שולחים לעוזר קישור. הוא נפתח אצלו ישר על לוח הבקרה.</span>
+        <button class="btn coral" data-act="share">שליחת קישור לשותף</button></li>
+      <li><b>בדיקה</b><span>מוודאים שהצלצול והקול עובדים (הגבירו את הווליום).</span>
+        <button class="btn" data-act="selftest">שיחת בדיקה</button></li>
+    </ol>
+    <p class="hint">הגדרות סודיות: לחיצה ארוכה בפינה השמאלית-עליונה של המסך השחור, או 5 לחיצות מהירות על השעון.</p>
+    <button class="big coral" data-act="start">מוכן – להתחיל</button>
+  </div>
+</section>
+
+<!-- ============ הצטרפות עוזר ============ -->
+<section id="joinH" class="screen bright">
+  <div class="wrap center">
+    <h2>הצטרפות לקוסם</h2>
+    <p class="sub">הדביקו את הקישור שקיבלתם, או את קוד החיבור.</p>
+    <input id="joinInput" class="field" placeholder="קישור או קוד" autocapitalize="characters" autocomplete="off" spellcheck="false">
+    <button class="big coral" data-act="join">התחברות</button>
+    <button class="link" data-act="back">חזרה</button>
+  </div>
+</section>
+
+<!-- ============ מסך שחור של הקוסם ============ -->
+<section id="performer" class="screen black">
+  <div class="hot" id="hotP"></div>
+  <div class="clockbox" id="clockbox">
+    <div class="time" id="time">00:00</div>
+    <div class="date" id="date"></div>
+    <div class="alarm" id="alarm"><svg viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M12 2a9 9 0 100 18 9 9 0 000-18zm0 16a7 7 0 110-14 7 7 0 010 14zm.5-11H11v6l5 3 .8-1.2-4.3-2.6z"/></svg><span id="alarmTxt">07:00</span></div>
+  </div>
+</section>
+
+<!-- ============ שיחה נכנסת ============ -->
+<section id="incoming" class="screen call">
+  <div class="callbg"></div>
+  <div class="inc-top">
+    <div class="inc-label" id="incLabel">שיחה נכנסת</div>
+    <div class="inc-name" id="incName">מספר פרטי</div>
+    <div class="avatar" id="incAv">מ</div>
+  </div>
+  <div class="inc-btns">
+    <div class="cb"><button class="round red" id="btnDecline" aria-label="דחייה">
+      <svg viewBox="0 0 24 24" class="rot"><path fill="#fff" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button><span>דחייה</span></div>
+    <div class="cb"><button class="round green pulse" id="btnAnswer" aria-label="מענה">
+      <svg viewBox="0 0 24 24"><path fill="#fff" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button><span>מענה</span></div>
+  </div>
+</section>
+
+<!-- ============ בשיחה ============ -->
+<section id="incall" class="screen call">
+  <div class="callbg"></div>
+  <div class="ic-top">
+    <div class="ic-timer" id="icTimer">00:00</div>
+    <div class="ic-name" id="icName">מספר פרטי</div>
+    <div class="avatar" id="icAv">מ</div>
+  </div>
+  <div class="ic-caption" id="icCap"></div>
+  <div class="ic-grid" id="icGrid">
+    <div class="cb"><button class="round dim on" aria-label="רמקול"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg></button><span>רמקול</span></div>
+    <div class="cb"><button class="round dim" aria-label="מקלדת"><svg viewBox="0 0 24 24"><g fill="currentColor"><circle cx="6" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="6" cy="11" r="2"/><circle cx="12" cy="11" r="2"/><circle cx="18" cy="11" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="12" cy="17" r="2"/><circle cx="18" cy="17" r="2"/><circle cx="12" cy="22" r="1.6"/></g></svg></button><span>מקלדת</span></div>
+    <div class="cb"><button class="round dim" aria-label="השתקה"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></button><span>השתקה</span></div>
+    <div class="cb and-only"><button class="round dim"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg></button><span>הוספת שיחה</span></div>
+    <div class="cb and-only"><button class="round dim"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg></button><span>וידאו</span></div>
+    <div class="cb and-only"><button class="round dim"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z"/></svg></button><span>Bluetooth</span></div>
+  </div>
+  <div class="ic-end"><button class="round red big" id="btnEnd" aria-label="סיום">
+    <svg viewBox="0 0 24 24" class="rot"><path fill="#fff" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button></div>
+</section>
+
+<!-- ============ לוח הבקרה של העוזר ============ -->
+<section id="helper" class="screen bright helper">
+  <div class="wrap">
+    <header class="hh">
+      <div>
+        <div class="hh-t" id="hhTitle">שלט לעוזר</div>
+        <div class="hh-s">הטלפון שמצלצל לבד</div>
+      </div>
+      <div class="pill" id="pill"><i></i><span>מחפש את הקוסם…</span></div>
+    </header>
+    <div class="banner" id="helperBanner">
+      <span>להתקין למסך הבית?</span>
+      <button class="mini" data-act="install">התקנה</button>
+      <button class="x" data-act="hideBanner" aria-label="סגירה">×</button>
+    </div>
+
+    <label class="lab">מי מתקשר (מה שכתוב על המסך)</label>
+    <input id="callerIn" class="field" placeholder="מספר פרטי" autocomplete="off">
+
+    <label class="lab">מה הצופה בחר? הבחירה כותבת את המשפט לבד.</label>
+    <div class="tabs" id="tabs">
+      <button data-mode="card" class="on">קלף</button>
+      <button data-mode="number">מספר</button>
+      <button data-mode="word">מילה</button>
+      <button data-mode="color">צבע</button>
+    </div>
+
+    <div id="pane-card" class="pane on">
+      <div class="grid5" id="ranks"></div>
+      <div class="grid4" id="suits"></div>
+    </div>
+    <div id="pane-number" class="pane">
+      <div class="numshow" id="numShow">—</div>
+      <div class="grid3" id="numpad"></div>
+    </div>
+    <div id="pane-word" class="pane">
+      <input id="wordIn" class="field" placeholder="כתבו מילה" autocomplete="off">
+    </div>
+    <div id="pane-color" class="pane">
+      <div class="grid3" id="colors"></div>
+    </div>
+
+    <button class="send" id="sendBtn" disabled>לכתוב את המשפט</button>
+    <div class="status" id="status"></div>
+    <button class="link small" id="cancelBtn" hidden>ביטול השיחה</button>
+
+    <label class="lab">מה הקול יגיד (אפשר לשנות)</label>
+    <textarea id="sentence" class="field" rows="2"></textarea>
+  </div>
+  <div class="hot hot-r" id="hotH"></div>
+</section>
+
+<!-- ============ הגדרות נסתרות ============ -->
+<div id="settings" class="sheet" hidden>
+  <div class="sheet-in">
+    <div class="sheet-h"><h2>הגדרות</h2><button class="x" data-act="closeSettings" aria-label="סגירה">×</button></div>
+
+    <h3>חיבור</h3>
+    <div class="row"><span>קוד חיבור</span><code id="roomCode">—</code></div>
+    <div class="btns">
+      <button class="btn coral" data-act="share">שליחת קישור לשותף</button>
+      <button class="btn" data-act="copyLink">העתקת קישור</button>
+    </div>
+    <div class="btns">
+      <button class="btn" data-act="newRoom">קוד חדש</button>
+      <button class="btn" data-act="joinOther">הצטרפות לקוד אחר</button>
+    </div>
+    <div class="row"><span>תפקיד</span><div class="seg" id="roleSeg"><button data-r="performer">קוסם</button><button data-r="helper">עוזר</button></div></div>
+
+    <div data-for="performer">
+      <h3>מראה</h3>
+      <div class="row"><span>סגנון שיחה</span>
+        <select id="s-platform"><option value="auto">אוטומטי</option><option value="ios">אייפון</option><option value="android">סמסונג / אנדרואיד</option></select></div>
+      <div class="row"><span>שם ברירת מחדל למתקשר</span><input id="s-caller" class="sm"></div>
+      <div class="row"><span>שעון מעורר על המסך</span><label class="sw"><input type="checkbox" id="s-showAlarm"><i></i></label></div>
+      <div class="row"><span>שעת המעורר</span><input id="s-alarm" class="sm" type="time"></div>
+
+      <h3>צלצול וקול</h3>
+      <div class="row"><span>צלצול</span><label class="sw"><input type="checkbox" id="s-ring"><i></i></label></div>
+      <div class="row"><span>עוצמת צלצול</span><input type="range" id="s-vol" min="0.1" max="1" step="0.05"></div>
+      <div class="row"><span>רטט</span><label class="sw"><input type="checkbox" id="s-vibrate"><i></i></label></div>
+      <div class="row"><span>עיכוב לפני צלצול (שנ׳)</span><input id="s-ringDelay" class="sm" type="number" min="0" max="30"></div>
+      <div class="row"><span>עיכוב לפני הדיבור (שנ׳)</span><input id="s-speakDelay" class="sm" type="number" min="0" max="10" step="0.5"></div>
+      <div class="row"><span>ניתוק אוטומטי אחרי הדיבור (שנ׳, 0 = כבוי)</span><input id="s-autoEnd" class="sm" type="number" min="0" max="60"></div>
+      <div class="row"><span>קול</span><select id="s-voice"></select></div>
+      <div class="row"><span>מהירות דיבור</span><input type="range" id="s-rate" min="0.6" max="1.4" step="0.05"></div>
+      <div class="row"><span>גובה קול</span><input type="range" id="s-pitch" min="0.6" max="1.4" step="0.05"></div>
+      <div class="btns">
+        <button class="btn" data-act="testVoice">בדיקת קול</button>
+        <button class="btn" data-act="selftest">שיחת בדיקה</button>
+      </div>
+    </div>
+
+    <h3>מתקדם</h3>
+    <div class="row"><span>קוד נעילה להגדרות</span><input id="s-pin" class="sm" inputmode="numeric" maxlength="6" placeholder="ללא"></div>
+    <div class="row"><span>שרת תיווך</span><input id="s-relay" class="sm wide" dir="ltr"></div>
+    <div class="btns">
+      <button class="btn" data-act="install">התקנת האפליקציה</button>
+      <button class="btn danger" data-act="reset">איפוס</button>
+    </div>
+    <div class="vtag">גרסה 1.0</div>
+  </div>
+</div>
+
+<!-- ============ הוראות התקנה ============ -->
+<div id="installSheet" class="sheet small-sheet" hidden>
+  <div class="sheet-in">
+    <div class="sheet-h"><h2>התקנה למסך הבית</h2><button class="x" data-act="closeInstall" aria-label="סגירה">×</button></div>
+    <div id="installBody"></div>
+  </div>
+</div>
+
+<!-- ============ נעילת הגדרות ============ -->
+<div id="pinSheet" class="sheet small-sheet" hidden>
+  <div class="sheet-in">
+    <h2>קוד</h2>
+    <input id="pinIn" class="field" inputmode="numeric" maxlength="6" type="password" autocomplete="off">
+    <div class="btns"><button class="btn coral" id="pinOk">אישור</button><button class="btn" id="pinCancel">ביטול</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
