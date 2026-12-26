@@ -511,7 +511,42 @@ async function detectAt(lat, lng) {
 
 /* ---------------- map ---------------- */
 /* Vector map: MapLibre GL + OpenFreeMap Liberty (free, no API key),
-   recolored toward the Google Maps palette on load. */
+   recolored toward the Google Maps palette on load.
+   RTL text plugin: without it Hebrew/Arabic place names render with
+   reversed letters. Lazy-loaded by MapLibre the first time RTL text is
+   encountered; if it fails to load, labels fall back to Latin names so
+   nothing ever appears reversed. */
+let rtlPluginFailed = false;
+let mapLoaded = false;
+function applyLabelFields() {
+  if (!mapLoaded) return;
+  const field = rtlPluginFailed
+    ? ['coalesce', ['get', 'name:en'], ['get', 'name:latin'], ['get', 'name']]
+    : ['coalesce', ['get', 'name:he'], ['get', 'name:latin'], ['get', 'name']];
+  for (const layer of map.getStyle().layers) {
+    if (layer.type !== 'symbol') continue;
+    if (/^(label_|water_name|highway-name)/.test(layer.id)) {
+      try { map.setLayoutProperty(layer.id, 'text-field', field); } catch (e) {}
+    }
+  }
+}
+try {
+  maplibregl.setRTLTextPlugin(
+    'https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.js',
+    (err) => {
+      if (!err) return;
+      // unpkg failed: retry once from jsdelivr, then give up to Latin names.
+      try {
+        maplibregl.setRTLTextPlugin(
+          'https://cdn.jsdelivr.net/npm/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.js',
+          (err2) => { if (err2) { rtlPluginFailed = true; applyLabelFields(); } },
+          true
+        );
+      } catch (e) { rtlPluginFailed = true; applyLabelFields(); }
+    },
+    true
+  );
+} catch (e) { rtlPluginFailed = true; }
 const map = new maplibregl.Map({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/liberty',
@@ -568,18 +603,15 @@ map.on('load', () => {
   }
   paint('boundary_2', 'line-color', '#9aa0a6');
   paint('boundary_3', 'line-color', '#c4c7c5');
-  // Clean grey labels with a white halo; Hebrew names where available.
+  // Clean grey labels with a white halo; Hebrew names where available
+  // (Latin fallback if the RTL plugin failed — see applyLabelFields).
   for (const layer of map.getStyle().layers) {
     if (layer.type !== 'symbol') continue;
     paint(layer.id, 'text-color', '#5f6368');
     paint(layer.id, 'text-halo-color', 'rgba(255,255,255,.85)');
-    if (/^(label_|water_name|highway-name)/.test(layer.id)) {
-      try {
-        map.setLayoutProperty(layer.id, 'text-field',
-          ['coalesce', ['get', 'name:he'], ['get', 'name:latin'], ['get', 'name']]);
-      } catch (e) {}
-    }
   }
+  mapLoaded = true;
+  applyLabelFields();
 });
 
 let dwellTimer = null;
