@@ -9,55 +9,47 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="mobile-web-app-capable" content="yes">
 <script>
-/* One-time volunteer gate — runs before anything renders.
-   The redirect applies ONLY to a volunteer link (with a t parameter).
-   The plain link (no t) is the performer's own: it never redirects, on any
-   visit, and opening it marks the device as the performer's and clears any
-   stale visited flags. ?performer=1 does the same. A volunteer link works
-   once per round; refresh / reopen / history return in the same round goes
-   straight to the real Google Maps, and a new round (different r) opens
-   once again. */
+/* Refresh-only redirect — no device memory at all.
+   First open of any link (plain or volunteer) shows the map. Refreshing
+   the same tab goes straight to the real Google Maps. Closing and
+   reopening the link shows the map again. Nothing is stored on the
+   device for this: detection is the navigation type of this load, with
+   a sessionStorage flag (same tab only, cleared when the tab closes)
+   as a fallback for browsers that report the type unreliably. */
 (function () {
   try {
-    var q = new URLSearchParams(location.search);
-    if (q.get('performer') === '1' || !q.get('t')) {
-      localStorage.setItem('gm_performer', '1');
-      for (var i = localStorage.length - 1; i >= 0; i--) {
-        var k = localStorage.key(i);
-        if (k && k.indexOf('gm_visited_') === 0) localStorage.removeItem(k);
-      }
-      return;
+    // Clean up flags from older versions so nothing remembers this phone.
+    for (var i = localStorage.length - 1; i >= 0; i--) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf('gm_visited_') === 0) localStorage.removeItem(k);
     }
-    if (localStorage.getItem('gm_performer') === '1') return;
-    var round = q.get('r') || 'default';
-    var key = 'gm_visited_' + round;
-    if (localStorage.getItem(key) === '1') {
+    var nav = (performance.getEntriesByType &&
+      performance.getEntriesByType('navigation')[0]) || null;
+    var isReload = (nav && nav.type === 'reload') ||
+      (performance.navigation && performance.navigation.type === 1);
+    var seenThisTab = false;
+    try { seenThisTab = sessionStorage.getItem('gm_tab_seen') === '1'; } catch (e) {}
+    if (isReload || (seenThisTab && nav && nav.type === 'reload')) {
       location.replace('https://www.google.com/maps');
       return;
     }
-    localStorage.setItem(key, '1');
-    // Returning via back/forward cache also leaves to the real Maps.
-    window.addEventListener('pageshow', function (e) {
-      if (e.persisted && localStorage.getItem('gm_performer') !== '1') {
-        location.replace('https://www.google.com/maps');
-      }
-    });
-  } catch (err) { /* storage unavailable: just show the map */ }
+    try { sessionStorage.setItem('gm_tab_seen', '1'); } catch (e) {}
+  } catch (err) { /* anything odd: just show the map */ }
 })();
 </script>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&family=Noto+Sans+Hebrew:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
   body { font-family: Roboto, "Noto Sans Hebrew", Arial, sans-serif; color: #202124; background: #e8eaed; }
-  #map { position: fixed; inset: 0; z-index: 0; background: #aad3df; }
-  .leaflet-container { font-family: inherit; background: #aad3df; }
-  /* Soften OSM's saturated palette toward Google Maps' pale land / soft roads */
-  .leaflet-tile-pane { filter: saturate(.68) brightness(1.07) contrast(.93) hue-rotate(-6deg); }
-  .leaflet-control-attribution { font-size: 8px !important; color: #80868b; background: rgba(255,255,255,.55) !important; padding: 0 3px; margin-bottom: 178px; }
-  .leaflet-control-attribution a { color: #80868b; }
+  #map { position: fixed; inset: 0; z-index: 0; background: #aadaff; }
+  .maplibregl-map { font-family: inherit; }
+  .maplibregl-ctrl-attrib { font-size: 8px; color: #80868b; background: rgba(255,255,255,.55); padding: 0 3px; }
+  .maplibregl-ctrl-attrib a { color: #80868b; }
+  .maplibregl-ctrl-bottom-left { bottom: 178px; }
+  .maplibregl-ctrl-bottom-right { display: none; }
 
   /* ---------- top search bar ---------- */
   #topbar { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 14px; left: 14px; z-index: 1000; }
@@ -119,11 +111,16 @@
 
   /* ---------- street view card ---------- */
   #svCard {
-    position: fixed; bottom: 192px; right: 14px; z-index: 998; width: 74px; height: 74px;
+    position: fixed; bottom: 192px; right: 14px; z-index: 998; width: 76px; height: 76px;
     border-radius: 12px; overflow: hidden; border: 2px solid #fff; cursor: pointer; padding: 0;
     box-shadow: 0 1px 5px rgba(32,33,36,.35); background: #bcd6ea;
   }
-  #svCard svg { display: block; width: 100%; height: 100%; }
+  #svCard img.photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  #svCard .shade { position: absolute; inset: 0; background: linear-gradient(to top, rgba(32,33,36,.28), rgba(32,33,36,0) 55%); }
+  #svCard svg.pegman {
+    position: absolute; right: 3px; bottom: 1px; width: 34px; height: 46px;
+    filter: drop-shadow(0 2px 2px rgba(32,33,36,.45));
+  }
 
   /* ---------- bottom sheet + nav ---------- */
   #sheet {
@@ -246,57 +243,25 @@
 </button>
 
 <button id="svCard" aria-label="תצוגת רחוב">
-  <svg viewBox="0 0 148 148" aria-hidden="true">
+  <img class="photo" alt="" src="https://images.unsplash.com/photo-1449824913935-59a10b8d2000?w=320&q=80&auto=format&fit=crop" onerror="this.remove()">
+  <div class="shade"></div>
+  <svg class="pegman" viewBox="0 0 48 64" aria-hidden="true">
     <defs>
-      <linearGradient id="svSky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#8ec9ee"/><stop offset=".65" stop-color="#cfe7f7"/><stop offset="1" stop-color="#e8f3e4"/>
+      <linearGradient id="pegBody" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#fcc934"/><stop offset=".55" stop-color="#f9ab00"/><stop offset="1" stop-color="#f29900"/>
       </linearGradient>
-      <linearGradient id="pegGrad" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#fbc02d"/><stop offset="1" stop-color="#f29900"/>
-      </linearGradient>
-      <pattern id="svWin" width="11" height="13" patternUnits="userSpaceOnUse">
-        <rect x="2" y="2.5" width="6" height="7" rx="1" fill="rgba(255,255,255,.55)"/>
-      </pattern>
     </defs>
-    <rect width="148" height="148" fill="url(#svSky)"/>
-    <circle cx="122" cy="24" r="17" fill="#fff8e1" opacity=".8"/>
-    <!-- distant buildings -->
-    <rect x="46" y="34" width="22" height="54" fill="#b6c3cf"/>
-    <rect x="46" y="34" width="22" height="54" fill="url(#svWin)"/>
-    <rect x="72" y="24" width="26" height="64" fill="#a9bccb"/>
-    <rect x="72" y="24" width="26" height="64" fill="url(#svWin)"/>
-    <!-- near buildings, left and right -->
-    <polygon points="0,18 40,34 40,96 0,112" fill="#d8c3a5"/>
-    <polygon points="0,18 40,34 40,96 0,112" fill="url(#svWin)"/>
-    <polygon points="148,26 112,40 112,94 148,106" fill="#c9b8a6"/>
-    <polygon points="148,26 112,40 112,94 148,106" fill="url(#svWin)"/>
-    <!-- trees -->
-    <g fill="#6aa84f">
-      <circle cx="30" cy="82" r="15"/><circle cx="46" cy="90" r="11" fill="#7cb85c"/>
-      <circle cx="116" cy="84" r="13"/><circle cx="102" cy="92" r="9" fill="#7cb85c"/>
-    </g>
-    <rect x="28" y="92" width="4" height="14" fill="#7a5c3e"/>
-    <rect x="114" y="92" width="4" height="13" fill="#7a5c3e"/>
-    <!-- sidewalks + road in perspective -->
-    <polygon points="0,112 40,96 58,148 0,148" fill="#cfd2cd"/>
-    <polygon points="148,106 112,94 104,148 148,148" fill="#c4c8c2"/>
-    <polygon points="40,96 112,94 104,148 58,148" fill="#82888f"/>
-    <g stroke="#f7f7f2" stroke-width="3" stroke-linecap="round">
-      <line x1="77" y1="102" x2="78" y2="110"/>
-      <line x1="78" y1="117" x2="79" y2="128"/>
-      <line x1="80" y1="136" x2="80" y2="147"/>
-    </g>
-    <!-- Pegman -->
-    <g transform="translate(94,66)">
-      <ellipse cx="24" cy="74" rx="16" ry="3.6" fill="rgba(0,0,0,.28)"/>
-      <path d="M20 46 13.5 68" stroke="#f29900" stroke-width="9" stroke-linecap="round"/>
-      <path d="M28 46 35.5 66" stroke="#f29900" stroke-width="9" stroke-linecap="round"/>
-      <path d="M15.5 28 7 44" stroke="#f9ab00" stroke-width="8" stroke-linecap="round"/>
-      <path d="M32.5 28 41 42" stroke="#f9ab00" stroke-width="8" stroke-linecap="round"/>
-      <path d="M15 23q0-5 5-5h8q5 0 5 5v21q0 5-5 5h-8q-5 0-5-5Z" fill="url(#pegGrad)"/>
-      <circle cx="24" cy="10" r="9.5" fill="url(#pegGrad)"/>
-      <ellipse cx="20.4" cy="6.4" rx="3.6" ry="2.4" fill="rgba(255,255,255,.4)"/>
-    </g>
+    <!-- legs in a walking stride -->
+    <path d="M21 40 14 57" stroke="#f29900" stroke-width="8.5" stroke-linecap="round" fill="none"/>
+    <path d="M27 40 34 52" stroke="#f9ab00" stroke-width="8.5" stroke-linecap="round" fill="none"/>
+    <!-- arms angled down and out, like the official icon -->
+    <path d="M17 27 7.5 39" stroke="#f9ab00" stroke-width="7.5" stroke-linecap="round" fill="none"/>
+    <path d="M31 27 40.5 38" stroke="#f29900" stroke-width="7.5" stroke-linecap="round" fill="none"/>
+    <!-- short rounded torso -->
+    <path d="M16.5 24.5c0-2.8 2.2-4.5 4.8-4.5h5.4c2.6 0 4.8 1.7 4.8 4.5v13c0 2.8-2.2 4.5-4.8 4.5h-5.4c-2.6 0-4.8-1.7-4.8-4.5Z" fill="url(#pegBody)"/>
+    <!-- big round head -->
+    <circle cx="24" cy="10.5" r="10" fill="url(#pegBody)"/>
+    <ellipse cx="20.2" cy="6.6" rx="3.8" ry="2.5" fill="rgba(255,255,255,.45)" transform="rotate(-24 20.2 6.6)"/>
   </svg>
 </button>
 
@@ -351,11 +316,11 @@
       <div class="linkbox" id="volunteerLink"></div>
       <button class="btn ghost" id="copyLinkBtn">העתק</button>
     </div>
-    <p class="hint">שלח את הקישור למתנדב. הוא רואה את המפה פעם אחת; רענון או פתיחה חוזרת שולחים אותו לגוגל מפות האמיתי. הבחירה שלו תגיע לטלפון שלך כשהמסך השחור פתוח.</p>
+    <p class="hint">שלח את הקישור למתנדב. הוא רואה את המפה; אם הוא מרענן את הדף הוא עובר מיד לגוגל מפות האמיתי. הבחירה שלו תגיע לטלפון שלך כשהמסך השחור פתוח.</p>
 
     <h3>סבב</h3>
     <button class="btn danger wide" id="clearBtn">נקה בחירות — סבב חדש</button>
-    <p class="hint">אחרי ניקוי, הקישור למתנדב מתחדש וייפתח שוב פעם אחת למתנדב הבא.</p>
+    <p class="hint">אחרי ניקוי, הקישור למתנדב מתחדש למתנדב הבא.</p>
 
     <h3>התקנה</h3>
     <button class="btn wide" id="installBtn">התקן כאפליקציה</button>
@@ -373,7 +338,7 @@
   </div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 'use strict';
 const $ = (id) => document.getElementById(id);
@@ -406,10 +371,9 @@ const volunteerTopic = params.get('t') || '';
 if (params.get('m') === 'country' || params.get('m') === 'continent') settings.mode = params.get('m');
 const dwellParam = parseFloat(params.get('d'));
 if (dwellParam >= 0.3 && dwellParam <= 10) settings.dwell = dwellParam;
+/* Only used to avoid sending ntfy messages to oneself in single-phone
+   mode; it plays no part in the refresh redirect. */
 const isPerformerDevice = () => localStorage.getItem('gm_performer') === '1';
-if (params.get('performer') === '1') localStorage.setItem('gm_performer', '1');
-// The plain page (no volunteer topic) is the performer's own link: the gate
-// above already marked this device as the performer's and never redirects it.
 
 function persistSettings() { saveJSON('gm_settings', settings); }
 
@@ -514,31 +478,76 @@ async function detectAt(lat, lng) {
 }
 
 /* ---------------- map ---------------- */
-const map = L.map('map', {
-  zoomControl: false,
-  attributionControl: true,
-  worldCopyJump: true,
-  minZoom: 2,
-  maxZoom: 18
-}).setView([28, 15], 3);
-map.attributionControl.setPrefix(false);
+/* Vector map: MapLibre GL + OpenFreeMap Liberty (free, no API key),
+   recolored toward the Google Maps palette on load. */
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/liberty',
+  center: [15, 28],
+  zoom: 2.1,
+  minZoom: 1.4,
+  maxZoom: 18,
+  attributionControl: { compact: true },
+  dragRotate: false,
+  pitchWithRotate: false,
+  touchPitch: false
+});
+map.touchZoomRotate.disableRotation();
 
-/* OpenStreetMap standard tiles: free, no API key, local-language labels.
-   (CARTO basemaps now serve "API KEY REQUIRED" tiles without a key.)
-   If OSM tiles fail repeatedly, fall back to Esri World Street Map. */
-const osmTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-  maxZoom: 19,
-  detectRetina: true
-}).addTo(map);
-let tileErrors = 0;
-osmTiles.on('tileerror', () => {
-  if (++tileErrors < 6) return;
-  map.removeLayer(osmTiles);
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-    attribution: 'Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
-    maxZoom: 18
-  }).addTo(map);
+map.on('load', () => {
+  const paint = (id, prop, value) => {
+    try { if (map.getLayer(id)) map.setPaintProperty(id, prop, value); } catch (e) {}
+  };
+  const layout = (id, prop, value) => {
+    try { if (map.getLayer(id)) map.setLayoutProperty(id, prop, value); } catch (e) {}
+  };
+  // Land / water / green, Google-style
+  paint('background', 'background-color', '#f2f0eb');
+  layout('natural_earth', 'visibility', 'none'); // shaded relief is not Google-like
+  paint('water', 'fill-color', '#aadaff');
+  paint('waterway_river', 'line-color', '#aadaff');
+  paint('waterway_other', 'line-color', '#aadaff');
+  paint('park', 'fill-color', '#c8e6c9');
+  paint('landcover_wood', 'fill-color', '#b7dfb9');
+  paint('landcover_grass', 'fill-color', '#d3ecc8');
+  paint('landcover_wetland', 'fill-color', '#d7e8d0');
+  paint('landuse_residential', 'fill-color', '#f5f3ef');
+  paint('landuse_cemetery', 'fill-color', '#d3ecc8');
+  paint('landuse_hospital', 'fill-color', '#f7e8e8');
+  paint('landuse_school', 'fill-color', '#f5efe0');
+  paint('landcover_sand', 'fill-color', '#f7f0d8');
+  paint('building', 'fill-color', '#e6e1da');
+  paint('building-3d', 'fill-extrusion-color', '#e6e1da');
+  // Roads: white minor, pale yellow primary, soft orange motorway,
+  // light grey casing — the Google look.
+  const roadColors = [
+    ['motorway', '#f8b84e'], ['trunk_primary', '#fdd663'],
+    ['secondary_tertiary', '#ffffff'], ['minor', '#ffffff'],
+    ['link', '#ffffff'], ['service_track', '#ffffff'], ['street', '#ffffff'],
+    ['path_pedestrian', '#f2ede4']
+  ];
+  for (const prefix of ['road', 'bridge', 'tunnel']) {
+    for (const [kind, color] of roadColors) {
+      paint(prefix + '_' + kind, 'line-color', color);
+      paint(prefix + '_' + kind + '_casing', 'line-color', '#d8d5cf');
+      paint(prefix + '_' + kind + '_link', 'line-color', color);
+      paint(prefix + '_' + kind + '_link_casing', 'line-color', '#d8d5cf');
+    }
+  }
+  paint('boundary_2', 'line-color', '#9aa0a6');
+  paint('boundary_3', 'line-color', '#c4c7c5');
+  // Clean grey labels with a white halo; Hebrew names where available.
+  for (const layer of map.getStyle().layers) {
+    if (layer.type !== 'symbol') continue;
+    paint(layer.id, 'text-color', '#5f6368');
+    paint(layer.id, 'text-halo-color', 'rgba(255,255,255,.85)');
+    if (/^(label_|water_name|highway-name)/.test(layer.id)) {
+      try {
+        map.setLayoutProperty(layer.id, 'text-field',
+          ['coalesce', ['get', 'name:he'], ['get', 'name:latin'], ['get', 'name']]);
+      } catch (e) {}
+    }
+  }
 });
 
 let dwellTimer = null;
@@ -571,12 +580,12 @@ $('chips').innerHTML = CHIPS.map(([label, color, path]) =>
 $('locBtn').addEventListener('click', () => {
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
-      (p) => map.setView([p.coords.latitude, p.coords.longitude], 15),
+      (p) => map.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 14 }),
       () => {}
     );
   }
 });
-$('compassBtn').addEventListener('click', () => map.setView(map.getCenter(), map.getZoom()));
+$('compassBtn').addEventListener('click', () => map.easeTo({ bearing: 0, pitch: 0 }));
 $('layersBtn').addEventListener('click', () => {});
 $('svCard').addEventListener('click', () => {});
 document.querySelectorAll('#bottomnav button, .xcard, .chip').forEach((b) => {
@@ -619,7 +628,7 @@ searchInput.addEventListener('input', () => {
           searchInput.value = title;
           searchInput.blur();
           const lat = parseFloat(item.lat), lng = parseFloat(item.lon);
-          map.setView([lat, lng], Math.max(map.getZoom(), 5));
+          map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 4) });
           const country = item.address && item.address.country;
           const continentKey = continentAt(lat, lng);
           if (continentKey && CONTINENTS[continentKey]) {
