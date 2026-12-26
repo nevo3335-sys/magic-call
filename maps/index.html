@@ -10,14 +10,23 @@
 <meta name="mobile-web-app-capable" content="yes">
 <script>
 /* One-time volunteer gate — runs before anything renders.
-   Performer devices (marked, or opened with ?performer=1) are never redirected.
-   A volunteer link works once per round; refresh / reopen / history return
-   goes straight to the real Google Maps. */
+   The redirect applies ONLY to a volunteer link (with a t parameter).
+   The plain link (no t) is the performer's own: it never redirects, on any
+   visit, and opening it marks the device as the performer's and clears any
+   stale visited flags. ?performer=1 does the same. A volunteer link works
+   once per round; refresh / reopen / history return in the same round goes
+   straight to the real Google Maps, and a new round (different r) opens
+   once again. */
 (function () {
   try {
     var q = new URLSearchParams(location.search);
-    if (q.get('performer') === '1') {
+    if (q.get('performer') === '1' || !q.get('t')) {
       localStorage.setItem('gm_performer', '1');
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('gm_visited_') === 0) localStorage.removeItem(k);
+      }
+      return;
     }
     if (localStorage.getItem('gm_performer') === '1') return;
     var round = q.get('r') || 'default';
@@ -399,8 +408,8 @@ const dwellParam = parseFloat(params.get('d'));
 if (dwellParam >= 0.3 && dwellParam <= 10) settings.dwell = dwellParam;
 const isPerformerDevice = () => localStorage.getItem('gm_performer') === '1';
 if (params.get('performer') === '1') localStorage.setItem('gm_performer', '1');
-// A device that opened the plain page (no volunteer topic) is the performer's
-// own once it enters the black screen / settings; until then the gate applies.
+// The plain page (no volunteer topic) is the performer's own link: the gate
+// above already marked this device as the performer's and never redirects it.
 
 function persistSettings() { saveJSON('gm_settings', settings); }
 
