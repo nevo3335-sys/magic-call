@@ -1,4 +1,4 @@
-const CACHE = 'maps-v4';
+const CACHE = 'maps-v5';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {

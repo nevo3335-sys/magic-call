@@ -189,6 +189,20 @@
   .btn.danger { background: #fce8e6; color: #c5221f; }
   .btn.wide { width: 100%; margin-top: 10px; }
   #settingsCard p.hint { margin: 6px 0 0; font-size: 12.5px; color: #80868b; line-height: 1.55; }
+  #settingsCard .coderow {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 0; font-size: 15px; border-bottom: 1px solid #f1f3f4;
+  }
+  #settingsCard .coderow:last-child { border-bottom: 0; }
+  #settingsCard .coderow select {
+    width: 76px; padding: 7px 10px; border: 1px solid #dadce0; border-radius: 8px;
+    font-size: 15px; background: #fff; color: #202124; text-align: center;
+  }
+  #codeWarning {
+    display: none; margin: 10px 0 0; padding: 9px 12px; border-radius: 8px;
+    background: #fef7e0; color: #b06000; font-size: 13px; line-height: 1.5;
+  }
+  #codeWarning.show { display: block; }
   #lastChoice { font-size: 15px; }
   #lastChoice b { font-weight: 700; }
 </style>
@@ -311,6 +325,12 @@
     </label>
     <label class="row"><input type="checkbox" id="vibrateInput"> רטט במסך השחור</label>
 
+    <h3>מספרי רטט ליבשות</h3>
+    <p class="hint">כמה רטטות תרגיש במסך השחור לכל יבשת. אפשר לשנות כל מספר.</p>
+    <div id="codeRows"></div>
+    <p id="codeWarning">שים לב: אותו מספר מופיע ביותר מיבשת אחת — ברטט לא תוכל להבדיל ביניהן.</p>
+    <button class="btn ghost wide" id="resetCodesBtn">איפוס מספרים לברירת המחדל</button>
+
     <h3>קישור למתנדב</h3>
     <div class="linkrow">
       <div class="linkbox" id="volunteerLink"></div>
@@ -328,8 +348,8 @@
 
     <h3>איך זה עובד</h3>
     <p class="hint">
-      המתנדב מרכז יבשת באמצע המסך ועוצר — בלי לחיצה. לחיצה ארוכה על העיגול הסגול פותחת את המסך השחור:
-      רטט אחד = אסיה, 2 = אפריקה, 3 = אירופה, 4 = צפון אמריקה, 5 = דרום אמריקה, 6 = אוסטרליה.
+      המתנדב מרכז יבשת באמצע המסך ועוצר — בלי לחיצה. לחיצה ארוכה על העיגול הסגול פותחת את המסך השחור,
+      והטלפון רוטט את המספר של היבשת לפי הרשימה למעלה.
       לחיצה ממושכת על המסך השחור מציגה את השם; לחיצה כפולה פותחת את ההגדרות.
       במצב טלפון אחד הבחירה נשמרת במכשיר גם אחרי יציאה מלאה.
     </p>
@@ -357,10 +377,22 @@ function loadJSON(key, fallback) {
 function saveJSON(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
 
 /* ---------------- settings & identity ---------------- */
+/* Vibration count per continent. Lives on the performer's device and is
+   applied at vibration time, so edits here affect choices arriving over
+   ntfy as well as single-phone mode. */
+const DEFAULT_CODES = { asia: 1, africa: 2, europe: 3, namerica: 4, samerica: 5, australia: 6 };
 const settings = Object.assign(
-  { mode: 'continent', dwell: 1.2, vibrate: true, topic: '', round: '' },
+  { mode: 'continent', dwell: 1.2, vibrate: true, topic: '', round: '', codes: Object.assign({}, DEFAULT_CODES) },
   loadJSON('gm_settings', {})
 );
+settings.codes = Object.assign({}, DEFAULT_CODES, settings.codes);
+Object.keys(DEFAULT_CODES).forEach((k) => {
+  const v = parseInt(settings.codes[k], 10);
+  settings.codes[k] = (v >= 1 && v <= 9) ? v : DEFAULT_CODES[k];
+});
+function codeFor(continentKey) {
+  return settings.codes[continentKey] || DEFAULT_CODES[continentKey] || 0;
+}
 if (!settings.topic) settings.topic = 'maps-' + randToken(20);
 if (!settings.round) settings.round = randToken(8);
 saveJSON('gm_settings', settings);
@@ -452,7 +484,7 @@ function recordChoice(choice) {
   if (key === lastRecordedKey && now - lastRecordedAt < 15000) return;
   lastRecordedKey = key;
   lastRecordedAt = now;
-  const stored = { name: choice.name, continentKey: choice.continentKey, code: choice.code, ts: now };
+  const stored = { name: choice.name, continentKey: choice.continentKey, code: codeFor(choice.continentKey) || choice.code, ts: now };
   saveJSON('gm_choice', stored);
   updateLastChoiceLabel();
   // Send to the performer over ntfy when this is a volunteer link.
@@ -676,10 +708,11 @@ function startListening() {
         const msg = JSON.parse(ev.data);
         if (msg.event !== 'message' || !msg.message) return;
         const choice = JSON.parse(msg.message);
-        if (!choice || !choice.code) return;
+        if (!choice || (!choice.continentKey && !choice.code)) return;
         saveJSON('gm_choice', choice);
         updateLastChoiceLabel();
-        if (black.classList.contains('open')) vibrateCode(choice.code);
+        // Map to this device's numbers, not the sender's.
+        if (black.classList.contains('open')) vibrateCode(codeFor(choice.continentKey) || choice.code);
       } catch (e) {}
     };
     eventSource.onerror = () => { /* EventSource retries on its own */ };
@@ -695,7 +728,7 @@ function openBlack() {
   blackName.classList.remove('show');
   startListening();
   const choice = currentChoice();
-  if (choice) vibrateCode(choice.code);
+  if (choice) vibrateCode(codeFor(choice.continentKey) || choice.code);
 }
 function closeBlack() {
   black.classList.remove('open');
@@ -767,11 +800,51 @@ function updateLastChoiceLabel() {
     : 'אין עדיין בחירה בסבב הזה.';
   if (choice) $('lastChoice').querySelector('b').textContent = choice.name;
 }
+function renderCodeRows() {
+  const box = $('codeRows');
+  box.innerHTML = '';
+  Object.keys(CONTINENTS).forEach((key) => {
+    const row = document.createElement('label');
+    row.className = 'coderow';
+    const name = document.createElement('span');
+    name.textContent = CONTINENTS[key].name;
+    const sel = document.createElement('select');
+    sel.dataset.continent = key;
+    sel.setAttribute('aria-label', 'מספר רטט ל' + CONTINENTS[key].name);
+    for (let n = 1; n <= 9; n++) {
+      const opt = document.createElement('option');
+      opt.value = n;
+      opt.textContent = n;
+      sel.appendChild(opt);
+    }
+    sel.value = codeFor(key);
+    sel.addEventListener('change', () => {
+      settings.codes[key] = parseInt(sel.value, 10);
+      persistSettings();
+      updateCodeWarning();
+    });
+    row.appendChild(name);
+    row.appendChild(sel);
+    box.appendChild(row);
+  });
+  updateCodeWarning();
+}
+function updateCodeWarning() {
+  const values = Object.keys(CONTINENTS).map((k) => codeFor(k));
+  const hasDuplicate = new Set(values).size !== values.length;
+  $('codeWarning').classList.toggle('show', hasDuplicate);
+}
+$('resetCodesBtn').addEventListener('click', () => {
+  settings.codes = Object.assign({}, DEFAULT_CODES);
+  persistSettings();
+  renderCodeRows();
+});
 function openSettings() {
   localStorage.setItem('gm_performer', '1');
   document.querySelectorAll('input[name="mode"]').forEach((r) => { r.checked = r.value === settings.mode; });
   $('dwellInput').value = settings.dwell;
   $('vibrateInput').checked = settings.vibrate;
+  renderCodeRows();
   $('volunteerLink').textContent = volunteerUrl();
   updateLastChoiceLabel();
   settingsEl.classList.add('open');
