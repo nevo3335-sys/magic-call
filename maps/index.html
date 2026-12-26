@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>מפות</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff">
+<meta name="mobile-web-app-capable" content="yes">
+<script>
+/* One-time volunteer gate — runs before anything renders.
+   Performer devices (marked, or opened with ?performer=1) are never redirected.
+   A volunteer link works once per round; refresh / reopen / history return
+   goes straight to the real Google Maps. */
+(function () {
+  try {
+    var q = new URLSearchParams(location.search);
+    if (q.get('performer') === '1') {
+      localStorage.setItem('gm_performer', '1');
+    }
+    if (localStorage.getItem('gm_performer') === '1') return;
+    var round = q.get('r') || 'default';
+    var key = 'gm_visited_' + round;
+    if (localStorage.getItem(key) === '1') {
+      location.replace('https://www.google.com/maps');
+      return;
+    }
+    localStorage.setItem(key, '1');
+    // Returning via back/forward cache also leaves to the real Maps.
+    window.addEventListener('pageshow', function (e) {
+      if (e.persisted && localStorage.getItem('gm_performer') !== '1') {
+        location.replace('https://www.google.com/maps');
+      }
+    });
+  } catch (err) { /* storage unavailable: just show the map */ }
+})();
+</script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&family=Noto+Sans+Hebrew:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body { font-family: Roboto, "Noto Sans Hebrew", Arial, sans-serif; color: #202124; background: #e8eaed; }
+  #map { position: fixed; inset: 0; z-index: 0; background: #e8eaed; }
+  .leaflet-container { font-family: inherit; }
+  .leaflet-control-attribution { font-size: 8px !important; color: #80868b; background: rgba(255,255,255,.55) !important; padding: 0 3px; }
+  .leaflet-control-attribution a { color: #80868b; }
+
+  /* ---------- top search bar ---------- */
+  #topbar { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 12px; left: 12px; z-index: 1000; }
+  #searchbar {
+    display: flex; align-items: center; gap: 10px; height: 48px;
+    background: #fff; border-radius: 24px; padding: 0 8px 0 14px;
+    box-shadow: 0 1px 6px rgba(32,33,36,.28);
+  }
+  #searchbar .pin { width: 26px; height: 26px; flex: none; }
+  #searchInput {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    font: 400 16px Roboto, "Noto Sans Hebrew", sans-serif; color: #202124;
+  }
+  #searchInput::placeholder { color: #5f6368; }
+  #avatar {
+    width: 34px; height: 34px; flex: none; border-radius: 50%; border: 0; cursor: pointer;
+    background: #7b1fa2; color: #fff; font: 500 16px Roboto, sans-serif;
+    display: flex; align-items: center; justify-content: center; user-select: none;
+    -webkit-user-select: none; touch-action: none;
+  }
+  #results {
+    display: none; margin-top: 6px; background: #fff; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 2px 10px rgba(32,33,36,.3);
+  }
+  #results button {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px;
+    border: 0; background: #fff; text-align: right; cursor: pointer;
+    font: 400 15px Roboto, "Noto Sans Hebrew", sans-serif; color: #202124;
+    border-bottom: 1px solid #f1f3f4;
+  }
+  #results button:last-child { border-bottom: 0; }
+  #results .rpin { color: #5f6368; flex: none; }
+  #results small { display: block; color: #5f6368; font-size: 12.5px; margin-top: 1px; }
+
+  /* ---------- category chips ---------- */
+  #chips {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 66px); right: 0; left: 0; z-index: 999;
+    display: flex; gap: 8px; padding: 2px 12px 8px; overflow-x: auto; scrollbar-width: none;
+  }
+  #chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: none; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
+    background: #fff; border-radius: 17px; box-shadow: 0 1px 4px rgba(32,33,36,.25);
+    font-size: 13.5px; font-weight: 500; color: #3c4043; border: 0; cursor: pointer;
+  }
+  .chip svg { width: 16px; height: 16px; }
+
+  /* ---------- map buttons ---------- */
+  .mapbtn {
+    width: 40px; height: 40px; border-radius: 50%; border: 0; background: #fff; cursor: pointer;
+    box-shadow: 0 1px 5px rgba(32,33,36,.3); display: flex; align-items: center; justify-content: center;
+    color: #5f6368;
+  }
+  .mapbtn svg { width: 22px; height: 22px; }
+  #layersBtn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 116px); left: 12px; z-index: 998; }
+  #compassBtn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 166px); left: 12px; z-index: 998; }
+  #locBtn { position: fixed; bottom: 196px; left: 12px; z-index: 998; color: #1a73e8; }
+
+  /* ---------- street view card ---------- */
+  #svCard {
+    position: fixed; bottom: 196px; right: 12px; z-index: 998; width: 86px; height: 64px;
+    border-radius: 10px; overflow: hidden; border: 2px solid #fff; cursor: pointer; padding: 0;
+    box-shadow: 0 1px 6px rgba(32,33,36,.35);
+    background: linear-gradient(180deg, #a8c8ec 0 42%, #cfd8c3 42% 58%, #9aa48f 58% 100%);
+  }
+  #svCard .bldg { position: absolute; bottom: 26px; background: #b9c2cc; }
+  #svCard .road { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: #8d949c; }
+  #svCard .road::after { content: ""; position: absolute; left: 6px; right: 6px; top: 11px; border-top: 2px dashed #f5f5f5; }
+  #svCard .peg { position: absolute; right: 6px; bottom: 4px; width: 20px; height: 30px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
+
+  /* ---------- bottom sheet + nav ---------- */
+  #sheet {
+    position: fixed; right: 0; left: 0; bottom: 0; z-index: 997; background: #fff;
+    border-radius: 18px 18px 0 0; box-shadow: 0 -1px 8px rgba(32,33,36,.18);
+    padding: 8px 18px calc(env(safe-area-inset-bottom, 0px) + 6px);
+  }
+  #sheet .handle { width: 36px; height: 4px; border-radius: 2px; background: #dadce0; margin: 0 auto 10px; }
+  #weather { display: flex; align-items: center; gap: 10px; }
+  #weather .temp { font-size: 22px; font-weight: 400; }
+  #weather .wtext { font-size: 13px; color: #5f6368; line-height: 1.35; }
+  #weather .wtext b { color: #202124; font-weight: 500; font-size: 14px; }
+  #explore { display: flex; gap: 8px; margin-top: 12px; overflow-x: auto; scrollbar-width: none; }
+  #explore::-webkit-scrollbar { display: none; }
+  .xcard {
+    flex: none; width: 118px; border-radius: 12px; padding: 10px 12px; border: 1px solid #e8eaed;
+    font-size: 13px; font-weight: 500; color: #3c4043; background: #fff; text-align: right; cursor: pointer;
+  }
+  .xcard small { display: block; font-weight: 400; color: #80868b; margin-top: 2px; font-size: 11.5px; }
+  #bottomnav {
+    display: flex; margin-top: 10px; border-top: 1px solid #f1f3f4; padding-top: 6px;
+  }
+  #bottomnav button {
+    flex: 1; border: 0; background: none; cursor: pointer; padding: 2px 0;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    font: 500 12px Roboto, "Noto Sans Hebrew", sans-serif; color: #5f6368;
+  }
+  #bottomnav button.active { color: #1a73e8; }
+  #bottomnav svg { width: 22px; height: 22px; }
+
+  /* ---------- black performer screen ---------- */
+  #black {
+    position: fixed; inset: 0; z-index: 2000; background: #000; display: none;
+    align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #black.open { display: flex; }
+  #blackName { color: #fff; font-size: 40px; font-weight: 500; opacity: 0; transition: opacity .12s; text-align: center; padding: 0 24px; }
+  #blackName.show { opacity: 1; }
+
+  /* ---------- settings ---------- */
+  #settings {
+    position: fixed; inset: 0; z-index: 2100; background: rgba(32,33,36,.45); display: none;
+  }
+  #settings.open { display: block; }
+  #settingsCard {
+    position: absolute; right: 0; left: 0; bottom: 0; max-height: 88%; overflow-y: auto;
+    background: #fff; border-radius: 20px 20px 0 0; padding: 18px 20px calc(env(safe-area-inset-bottom, 0px) + 20px);
+  }
+  #settingsCard h2 { margin: 0 0 4px; font-size: 18px; font-weight: 500; }
+  #settingsCard h3 { margin: 20px 0 8px; font-size: 14px; font-weight: 500; color: #5f6368; }
+  #settingsCard label.row { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 15px; cursor: pointer; }
+  #settingsCard input[type="number"] {
+    width: 76px; padding: 7px 10px; border: 1px solid #dadce0; border-radius: 8px; font-size: 15px;
+  }
+  #settingsCard .linkrow { display: flex; gap: 8px; align-items: center; }
+  #settingsCard .linkbox {
+    flex: 1; min-width: 0; direction: ltr; text-align: left; font-size: 12px; color: #3c4043;
+    background: #f8f9fa; border: 1px solid #e8eaed; border-radius: 8px; padding: 9px 10px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .btn {
+    border: 0; border-radius: 20px; padding: 10px 18px; cursor: pointer; flex: none;
+    font: 500 14px Roboto, "Noto Sans Hebrew", sans-serif; background: #1a73e8; color: #fff;
+  }
+  .btn.ghost { background: #e8f0fe; color: #1a73e8; }
+  .btn.danger { background: #fce8e6; color: #c5221f; }
+  .btn.wide { width: 100%; margin-top: 10px; }
+  #settingsCard p.hint { margin: 6px 0 0; font-size: 12.5px; color: #80868b; line-height: 1.55; }
+  #lastChoice { font-size: 15px; }
+  #lastChoice b { font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="topbar">
+  <div id="searchbar">
+    <svg class="pin" viewBox="0 0 512 512" aria-hidden="true">
+      <path d="M256 64c-88 0-160 70-160 158 0 112 160 226 160 226s160-114 160-226C416 134 344 64 256 64z" fill="#ea4335"/>
+      <path d="M256 64c88 0 160 70 160 158 0 30-11 60-28 88L256 222z" fill="#fbbc04"/>
+      <path d="M256 222l132 88c-44 74-132 138-132 138z" fill="#34a853"/>
+      <path d="M96 222c0 112 160 226 160 226V222z" fill="#4285f4" opacity="0.92"/>
+      <circle cx="256" cy="222" r="62" fill="#ffffff"/>
+    </svg>
+    <input id="searchInput" type="text" placeholder="חיפוש כאן" autocomplete="off" enterkeyhint="search">
+    <button id="avatar" aria-label="פרופיל">א</button>
+  </div>
+  <div id="results"></div>
+</div>
+
+<div id="chips"></div>
+
+<button class="mapbtn" id="layersBtn" aria-label="שכבות">
+  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 8l10 5 10-5-10-5zm-8.2 8.2L2 10l10 5 10-5-1.8.8L12 15 3.8 11.2zM3.8 14.2 2 13l10 5 10-5-1.8 1.2L12 18l-8.2-3.8z"/></svg>
+</button>
+<button class="mapbtn" id="compassBtn" aria-label="מצפן">
+  <svg viewBox="0 0 24 24"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z" fill="#ea4335"/><circle cx="12" cy="12" r="2.2" fill="#5f6368"/></svg>
+</button>
+<button class="mapbtn" id="locBtn" aria-label="המיקום שלי">
+  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1A7 7 0 0 0 11 18.9V21h2v-2.1A7 7 0 0 0 18.9 13H21v-2z"/></svg>
+</button>
+
+<button id="svCard" aria-label="תצוגת רחוב">
+  <span class="bldg" style="right:8px;width:16px;height:26px"></span>
+  <span class="bldg" style="right:30px;width:12px;height:18px;background:#a7b4a5"></span>
+  <span class="bldg" style="left:10px;width:14px;height:22px;background:#c4b49a"></span>
+  <span class="road"></span>
+  <svg class="peg" viewBox="0 0 40 60" aria-hidden="true">
+    <circle cx="20" cy="9" r="7.5" fill="#f9ab00"/>
+    <path d="M20 17c-4 0-7 3-7 7v9h-6l-2 6 6 2 4-6v9l-5 10 6 3 6-11 5 9 6-3-6-12V24c0-4-3-7-7-7z" fill="#f9ab00"/>
+  </svg>
+</button>
+
+<div id="sheet">
+  <div class="handle"></div>
+  <div id="weather">
+    <svg width="30" height="30" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#fbbc04"/><g stroke="#f9ab00" stroke-width="2" stroke-linecap="round"><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.5 4.5l2 2M17.5 17.5l2 2M19.5 4.5l-2 2M6.5 17.5l-2 2"/></g></svg>
+    <div class="temp">24°</div>
+    <div class="wtext"><b>בהיר</b><br>אווירה מקומית · עודכן עכשיו</div>
+  </div>
+  <div id="explore">
+    <button class="xcard">מסעדות בסביבה<small>מדורגות גבוה</small></button>
+    <button class="xcard">בתי קפה<small>פתוח עכשיו</small></button>
+    <button class="xcard">אטרקציות<small>מומלץ לבקר</small></button>
+    <button class="xcard">תחנות דלק<small>הקרובות ביותר</small></button>
+  </div>
+  <nav id="bottomnav">
+    <button class="active">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+      בסביבה
+    </button>
+    <button>
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+      שלך
+    </button>
+    <button>
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm0 10c4.4 0 8 2.2 8 5v1H4v-1c0-2.8 3.6-5 8-5z"/></svg>
+      התוכן שלי
+    </button>
+  </nav>
+</div>
+
+<div id="black"><div id="blackName"></div></div>
+
+<div id="settings">
+  <div id="settingsCard">
+    <h2>הגדרות</h2>
+    <p class="hint" id="lastChoice">אין עדיין בחירה בסבב הזה.</p>
+
+    <h3>מצב</h3>
+    <label class="row"><input type="radio" name="mode" value="continent"> יבשת</label>
+    <label class="row"><input type="radio" name="mode" value="country"> מדינה</label>
+
+    <h3>זיהוי</h3>
+    <label class="row">זמן שהייה במרכז (שניות)
+      <input type="number" id="dwellInput" min="0.3" max="10" step="0.1">
+    </label>
+    <label class="row"><input type="checkbox" id="vibrateInput"> רטט במסך השחור</label>
+
+    <h3>קישור למתנדב</h3>
+    <div class="linkrow">
+      <div class="linkbox" id="volunteerLink"></div>
+      <button class="btn ghost" id="copyLinkBtn">העתק</button>
+    </div>
+    <p class="hint">שלח את הקישור למתנדב. הוא רואה את המפה פעם אחת; רענון או פתיחה חוזרת שולחים אותו לגוגל מפות האמיתי. הבחירה שלו תגיע לטלפון שלך כשהמסך השחור פתוח.</p>
+
+    <h3>סבב</h3>
+    <button class="btn danger wide" id="clearBtn">נקה בחירות — סבב חדש</button>
+    <p class="hint">אחרי ניקוי, הקישור למתנדב מתחדש וייפתח שוב פעם אחת למתנדב הבא.</p>
+
+    <h3>התקנה</h3>
+    <button class="btn wide" id="installBtn">התקן כאפליקציה</button>
+    <p class="hint" id="installHint"></p>
+
+    <h3>איך זה עובד</h3>
+    <p class="hint">
+      המתנדב מרכז יבשת באמצע המסך ועוצר — בלי לחיצה. לחיצה ארוכה על העיגול הסגול פותחת את המסך השחור:
+      רטט אחד = אסיה, 2 = אפריקה, 3 = אירופה, 4 = צפון אמריקה, 5 = דרום אמריקה, 6 = אוסטרליה.
+      לחיצה ממושכת על המסך השחור מציגה את השם; לחיצה כפולה פותחת את ההגדרות.
+      במצב טלפון אחד הבחירה נשמרת במכשיר גם אחרי יציאה מלאה.
+    </p>
+
+    <button class="btn ghost wide" id="closeSettingsBtn">חזרה למפה</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+function randToken(n) {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const buf = new Uint8Array(n);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => chars[b % chars.length]).join('');
+}
+function loadJSON(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; }
+  catch (e) { return fallback; }
+}
+function saveJSON(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+
+/* ---------------- settings & identity ---------------- */
+const settings = Object.assign(
+  { mode: 'continent', dwell: 1.2, vibrate: true, topic: '', round: '' },
+  loadJSON('gm_settings', {})
+);
+if (!settings.topic) settings.topic = 'maps-' + randToken(20);
+if (!settings.round) settings.round = randToken(8);
+saveJSON('gm_settings', settings);
+
+const volunteerTopic = params.get('t') || '';
+/* The volunteer link carries the performer's mode/dwell, since settings
+   live on the performer's device only. */
+if (params.get('m') === 'country' || params.get('m') === 'continent') settings.mode = params.get('m');
+const dwellParam = parseFloat(params.get('d'));
+if (dwellParam >= 0.3 && dwellParam <= 10) settings.dwell = dwellParam;
+const isPerformerDevice = () => localStorage.getItem('gm_performer') === '1';
+if (params.get('performer') === '1') localStorage.setItem('gm_performer', '1');
+// A device that opened the plain page (no volunteer topic) is the performer's
+// own once it enters the black screen / settings; until then the gate applies.
+
+function persistSettings() { saveJSON('gm_settings', settings); }
+
+/* ---------------- continents ---------------- */
+const CONTINENTS = {
+  asia:    { name: 'אסיה',          code: 1 },
+  africa:  { name: 'אפריקה',        code: 2 },
+  europe:  { name: 'אירופה',        code: 3 },
+  namerica:{ name: 'צפון אמריקה',   code: 4 },
+  samerica:{ name: 'דרום אמריקה',   code: 5 },
+  australia:{ name: 'אוסטרליה',     code: 6 }
+};
+
+/* Rough land boxes, checked in order. Ocean inside a box is filtered out by
+   the reverse-geocode land check before anything is recorded. */
+function continentAt(lat, lng) {
+  if (lat < -60) return null; // Antarctica: never recorded
+  // Australia + New Zealand
+  if (lat >= -39 && lat <= -10 && lng >= 112 && lng <= 155) return 'australia';
+  if (lat >= -47 && lat <= -34 && (lng >= 166 || lng <= -173)) return 'australia';
+  // Turkey and the Middle East / Arabia are Asia (Egypt incl. Sinai is Africa)
+  if (lat >= 36 && lat <= 42.5 && lng >= 26 && lng <= 45) return 'asia';
+  if (lat >= 12 && lat <= 42 && lng >= 36 && lng <= 63) return 'asia';
+  if (lat >= 29.5 && lat <= 37 && lng >= 34.3 && lng < 36) return 'asia'; // Levant coast
+  // Europe (incl. European Russia)
+  if (lat >= 36 && lat <= 71 && lng >= -25 && lng <= 45) return 'europe';
+  if (lat >= 50 && lat <= 70 && lng > 45 && lng <= 60) return 'europe';
+  // Africa
+  if (lat >= -35 && lat <= 37 && lng >= -18 && lng <= 52) return 'africa';
+  // Asia mainland + islands
+  if (lat >= 5 && lat <= 77 && lng >= 45 && lng <= 180) return 'asia';
+  if (lat >= -11 && lat < 5 && lng >= 95 && lng <= 141) return 'asia'; // Indonesia
+  // South America (before North: they overlap near Panama)
+  if (lat >= -56 && lat <= 12 && lng >= -82 && lng <= -34 && !(lat > 7 && lng < -77)) return 'samerica';
+  // North America incl. Central America and Greenland
+  if (lat >= 7 && lat <= 72 && lng >= -170 && lng <= -52) return 'namerica';
+  if (lat >= 60 && lat <= 84 && lng > -60 && lng <= -20) return 'namerica';
+  return null;
+}
+
+const CONTINENT_BY_CODE = { AS: 'asia', AF: 'africa', EU: 'europe', NA: 'namerica', SA: 'samerica', OC: 'australia' };
+
+/* Reverse geocode (free, no key). Returns {country, continentKey} or
+   {country: null} for open sea, or null when the request itself failed. */
+async function reverseGeocode(lat, lng) {
+  const url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' +
+    lat.toFixed(5) + '&longitude=' + lng.toFixed(5) + '&localityLanguage=he';
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    const res = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const d = await res.json();
+    const country = (d.countryName || '').trim();
+    if (!country || country === 'אנטארקטיקה' || d.continentCode === 'AN') {
+      return { country: null, continentKey: null };
+    }
+    return {
+      country,
+      continentKey: CONTINENT_BY_CODE[d.continentCode] || continentAt(lat, lng)
+    };
+  } catch (e) { return null; }
+}
+
+/* ---------------- recording a choice ---------------- */
+let lastRecordedKey = '';
+let lastRecordedAt = 0;
+
+function currentChoice() { return loadJSON('gm_choice', null); }
+
+function recordChoice(choice) {
+  // choice: {name, continentKey, code}
+  const key = choice.continentKey + '|' + choice.name;
+  const now = Date.now();
+  if (key === lastRecordedKey && now - lastRecordedAt < 15000) return;
+  lastRecordedKey = key;
+  lastRecordedAt = now;
+  const stored = { name: choice.name, continentKey: choice.continentKey, code: choice.code, ts: now };
+  saveJSON('gm_choice', stored);
+  updateLastChoiceLabel();
+  // Send to the performer over ntfy when this is a volunteer link.
+  if (volunteerTopic && !isPerformerDevice()) {
+    fetch('https://ntfy.sh/' + encodeURIComponent(volunteerTopic), {
+      method: 'POST',
+      body: JSON.stringify(stored)
+    }).catch(() => {});
+  }
+}
+
+async function detectAt(lat, lng) {
+  const boxKey = continentAt(lat, lng);
+  if (!boxKey) return; // far ocean / Antarctica: record nothing
+  const geo = await reverseGeocode(lat, lng);
+  if (geo && !geo.country) return; // open sea near a coast: record nothing
+  const continentKey = (geo && geo.continentKey) || boxKey;
+  if (!continentKey || !CONTINENTS[continentKey]) return;
+  const name = (settings.mode === 'country' && geo && geo.country)
+    ? geo.country
+    : CONTINENTS[continentKey].name;
+  recordChoice({ name, continentKey, code: CONTINENTS[continentKey].code });
+}
+
+/* ---------------- map ---------------- */
+const map = L.map('map', {
+  zoomControl: false,
+  attributionControl: true,
+  worldCopyJump: true,
+  minZoom: 2,
+  maxZoom: 18
+}).setView([28, 15], 3);
+map.attributionControl.setPrefix(false);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+  subdomains: 'abcd',
+  maxZoom: 19
+}).addTo(map);
+
+let dwellTimer = null;
+map.on('movestart', () => { if (dwellTimer) clearTimeout(dwellTimer); });
+map.on('moveend', () => {
+  if (dwellTimer) clearTimeout(dwellTimer);
+  dwellTimer = setTimeout(() => {
+    const c = map.getCenter();
+    let lng = c.lng;
+    while (lng > 180) lng -= 360;
+    while (lng < -180) lng += 360;
+    detectAt(c.lat, lng);
+  }, Math.max(300, settings.dwell * 1000));
+});
+
+/* ---------------- decorative UI wiring ---------------- */
+const CHIPS = [
+  ['מסעדות', '#f9ab00', 'M11 2v7a2 2 0 0 0 2 2v11h2V2h-2v7h-1V2h-1zm-6 0c-1.7 0-3 2.2-3 5 0 2.4 1 4 2.5 4.4V22h2V2H5z'],
+  ['בתי קפה', '#a142f4', 'M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8zm13 1h2a3 3 0 0 1 0 6h-2v-2h2a1 1 0 0 0 0-2h-2V9zM6 2h2v4H6zM11 2h2v4h-2z'],
+  ['תחנות דלק', '#1a73e8', 'M5 3h9a1 1 0 0 1 1 1v17h-2v-6H7v6H5V4a1 1 0 0 1 0-1zm2 3v5h6V6H7zm10 2 3 3v7a2 2 0 0 1-4 0v-4h-1V8h2z'],
+  ['בתי מלון', '#e8710a', 'M3 18v-8h2v3h14a2 2 0 0 1 2 2v3h-2v-2H5v2H3zm4-6a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'],
+  ['חניות', '#1a73e8', 'M6 3h7a5 5 0 0 1 0 10H9v8H6V3zm3 3v4h4a2 2 0 0 0 0-4H9z'],
+  ['כספומטים', '#188038', 'M3 6h18v12H3zM5 9v2h14V9H5zm0 5v3h6v-3H5z'],
+  ['בתי מרקחת', '#d93025', 'M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z']
+];
+$('chips').innerHTML = CHIPS.map(([label, color, path]) =>
+  '<button class="chip"><svg viewBox="0 0 24 24" fill="' + color + '"><path d="' + path + '"/></svg>' + label + '</button>'
+).join('');
+
+$('locBtn').addEventListener('click', () => {
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      (p) => map.setView([p.coords.latitude, p.coords.longitude], 15),
+      () => {}
+    );
+  }
+});
+$('compassBtn').addEventListener('click', () => map.setView(map.getCenter(), map.getZoom()));
+$('layersBtn').addEventListener('click', () => {});
+$('svCard').addEventListener('click', () => {});
+document.querySelectorAll('#bottomnav button, .xcard, .chip').forEach((b) => {
+  b.addEventListener('click', () => {});
+});
+</script>
+<script>
+'use strict';
+/* ---------------- search (Nominatim) ---------------- */
+const searchInput = document.getElementById('searchInput');
+const resultsBox = document.getElementById('results');
+let searchTimer = null;
+
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = searchInput.value.trim();
+  if (q.length < 2) { resultsBox.style.display = 'none'; return; }
+  searchTimer = setTimeout(async () => {
+    try {
+      const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1&accept-language=he&q=' +
+        encodeURIComponent(q);
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const items = await res.json();
+      if (!items.length) { resultsBox.style.display = 'none'; return; }
+      resultsBox.innerHTML = '';
+      items.forEach((item) => {
+        const btn = document.createElement('button');
+        const parts = item.display_name.split(',');
+        const title = parts[0].trim();
+        const sub = parts.slice(1).join(',').trim();
+        btn.innerHTML = '<svg class="rpin" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">' +
+          '<path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>' +
+          '<span></span>';
+        const span = btn.querySelector('span');
+        span.textContent = title;
+        if (sub) { const s = document.createElement('small'); s.textContent = sub; span.appendChild(s); }
+        btn.addEventListener('click', () => {
+          resultsBox.style.display = 'none';
+          searchInput.value = title;
+          searchInput.blur();
+          const lat = parseFloat(item.lat), lng = parseFloat(item.lon);
+          map.setView([lat, lng], Math.max(map.getZoom(), 5));
+          const country = item.address && item.address.country;
+          const continentKey = continentAt(lat, lng);
+          if (continentKey && CONTINENTS[continentKey]) {
+            recordChoice({
+              name: (settings.mode === 'country' && country) ? country : CONTINENTS[continentKey].name,
+              continentKey,
+              code: CONTINENTS[continentKey].code
+            });
+          }
+        });
+        resultsBox.appendChild(btn);
+      });
+      resultsBox.style.display = 'block';
+    } catch (e) { /* offline: no results */ }
+  }, 450);
+});
+document.addEventListener('click', (e) => {
+  if (!document.getElementById('topbar').contains(e.target)) resultsBox.style.display = 'none';
+});
+
+/* ---------------- black performer screen ---------------- */
+const black = $('black');
+const blackName = $('blackName');
+let eventSource = null;
+let vibrateTimers = [];
+
+function vibrateCode(code) {
+  if (!settings.vibrate || !navigator.vibrate || !code) return;
+  vibrateTimers.forEach(clearTimeout);
+  vibrateTimers = [];
+  const pattern = [];
+  for (let i = 0; i < code; i++) { pattern.push(90); if (i < code - 1) pattern.push(140); }
+  const delay = 300 + Math.random() * 1200; // short random delay
+  vibrateTimers.push(setTimeout(() => navigator.vibrate(pattern), delay));
+  const total = pattern.reduce((a, b) => a + b, 0);
+  vibrateTimers.push(setTimeout(() => navigator.vibrate(pattern), delay + total + 900)); // repeat twice
+}
+
+function startListening() {
+  if (eventSource || !settings.topic) return;
+  try {
+    eventSource = new EventSource('https://ntfy.sh/' + encodeURIComponent(settings.topic) + '/sse');
+    eventSource.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.event !== 'message' || !msg.message) return;
+        const choice = JSON.parse(msg.message);
+        if (!choice || !choice.code) return;
+        saveJSON('gm_choice', choice);
+        updateLastChoiceLabel();
+        if (black.classList.contains('open')) vibrateCode(choice.code);
+      } catch (e) {}
+    };
+    eventSource.onerror = () => { /* EventSource retries on its own */ };
+  } catch (e) {}
+}
+function stopListening() {
+  if (eventSource) { eventSource.close(); eventSource = null; }
+}
+
+function openBlack() {
+  localStorage.setItem('gm_performer', '1'); // this device is the performer's
+  black.classList.add('open');
+  blackName.classList.remove('show');
+  startListening();
+  const choice = currentChoice();
+  if (choice) vibrateCode(choice.code);
+}
+function closeBlack() {
+  black.classList.remove('open');
+  blackName.classList.remove('show');
+  stopListening();
+  if (navigator.vibrate) navigator.vibrate(0);
+}
+
+/* Long-press the purple profile circle to open the black screen. */
+(function () {
+  const avatar = $('avatar');
+  let timer = null;
+  const start = (e) => {
+    e.preventDefault();
+    timer = setTimeout(openBlack, 600);
+  };
+  const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
+  avatar.addEventListener('pointerdown', start);
+  avatar.addEventListener('pointerup', cancel);
+  avatar.addEventListener('pointerleave', cancel);
+  avatar.addEventListener('pointercancel', cancel);
+  avatar.addEventListener('contextmenu', (e) => e.preventDefault());
+})();
+
+/* Black screen gestures: press-and-hold reveals the name, release hides it;
+   double-tap opens settings. */
+(function () {
+  let holdTimer = null;
+  let lastTapAt = 0;
+  let downAt = 0;
+  black.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    downAt = Date.now();
+    holdTimer = setTimeout(() => {
+      const choice = currentChoice();
+      blackName.textContent = choice ? choice.name : '';
+      if (choice) blackName.classList.add('show');
+    }, 280);
+  });
+  const up = () => {
+    if (holdTimer) clearTimeout(holdTimer);
+    blackName.classList.remove('show');
+    const now = Date.now();
+    if (now - downAt < 280) { // a tap, not a hold
+      if (now - lastTapAt < 400) { lastTapAt = 0; openSettings(); }
+      else lastTapAt = now;
+    }
+  };
+  black.addEventListener('pointerup', up);
+  black.addEventListener('pointercancel', () => {
+    if (holdTimer) clearTimeout(holdTimer);
+    blackName.classList.remove('show');
+  });
+  black.addEventListener('contextmenu', (e) => e.preventDefault());
+})();
+
+/* ---------------- settings ---------------- */
+const settingsEl = $('settings');
+
+function volunteerUrl() {
+  const base = location.origin + location.pathname;
+  return base + '?t=' + encodeURIComponent(settings.topic) + '&r=' + encodeURIComponent(settings.round) +
+    '&m=' + settings.mode + '&d=' + settings.dwell;
+}
+function updateLastChoiceLabel() {
+  const choice = currentChoice();
+  $('lastChoice').innerHTML = choice
+    ? 'הבחירה האחרונה: <b></b>'
+    : 'אין עדיין בחירה בסבב הזה.';
+  if (choice) $('lastChoice').querySelector('b').textContent = choice.name;
+}
+function openSettings() {
+  localStorage.setItem('gm_performer', '1');
+  document.querySelectorAll('input[name="mode"]').forEach((r) => { r.checked = r.value === settings.mode; });
+  $('dwellInput').value = settings.dwell;
+  $('vibrateInput').checked = settings.vibrate;
+  $('volunteerLink').textContent = volunteerUrl();
+  updateLastChoiceLabel();
+  settingsEl.classList.add('open');
+}
+function closeSettings() { settingsEl.classList.remove('open'); }
+
+document.querySelectorAll('input[name="mode"]').forEach((r) => {
+  r.addEventListener('change', () => { settings.mode = r.value; persistSettings(); $('volunteerLink').textContent = volunteerUrl(); });
+});
+$('dwellInput').addEventListener('change', (e) => {
+  const v = parseFloat(e.target.value);
+  if (v >= 0.3 && v <= 10) { settings.dwell = v; persistSettings(); $('volunteerLink').textContent = volunteerUrl(); }
+});
+$('vibrateInput').addEventListener('change', (e) => {
+  settings.vibrate = e.target.checked; persistSettings();
+});
+$('copyLinkBtn').addEventListener('click', async () => {
+  const url = volunteerUrl();
+  try { await navigator.clipboard.writeText(url); $('copyLinkBtn').textContent = 'הועתק'; }
+  catch (e) { prompt('העתק את הקישור:', url); }
+  setTimeout(() => { $('copyLinkBtn').textContent = 'העתק'; }, 1600);
+});
+$('clearBtn').addEventListener('click', () => {
+  localStorage.removeItem('gm_choice');
+  lastRecordedKey = '';
+  settings.round = randToken(8); // fresh one-time link for the next volunteer
+  persistSettings();
+  $('volunteerLink').textContent = volunteerUrl();
+  updateLastChoiceLabel();
+});
+$('closeSettingsBtn').addEventListener('click', () => { closeSettings(); closeBlack(); });
+settingsEl.addEventListener('click', (e) => { if (e.target === settingsEl) closeSettings(); });
+
+/* ---------------- PWA install ---------------- */
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstall = e;
+});
+$('installBtn').addEventListener('click', async () => {
+  if (deferredInstall) {
+    deferredInstall.prompt();
+    await deferredInstall.userChoice.catch(() => {});
+    deferredInstall = null;
+  } else {
+    $('installHint').textContent =
+      'אם לא מופיע חלון התקנה: פתח את תפריט הדפדפן (⋮) ובחר "הוספה למסך הבית" / "התקנת האפליקציה".';
+  }
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+updateLastChoiceLabel();
+</script>
+</body>
+</html>

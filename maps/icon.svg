@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#ffffff"/>
+  <!-- map pin in the four brand colors -->
+  <path d="M256 64c-88 0-160 70-160 158 0 112 160 226 160 226s160-114 160-226C416 134 344 64 256 64z" fill="#ea4335"/>
+  <path d="M256 64c88 0 160 70 160 158 0 30-11 60-28 88L256 222z" fill="#fbbc04"/>
+  <path d="M256 222l132 88c-44 74-132 138-132 138z" fill="#34a853"/>
+  <path d="M96 222c0 112 160 226 160 226V222z" fill="#4285f4" opacity="0.92"/>
+  <circle cx="256" cy="222" r="62" fill="#ffffff"/>
+</svg>
