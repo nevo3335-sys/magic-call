@@ -10,18 +10,27 @@
 <meta name="mobile-web-app-capable" content="yes">
 <script>
 /* Refresh-only redirect — no device memory at all.
-   First open of any link (plain or volunteer) shows the map. Refreshing
+   First open of a plain or volunteer link shows the map. Refreshing
    the same tab goes straight to the real Google Maps. Closing and
    reopening the link shows the map again. Nothing is stored on the
    device for this: detection is the navigation type of this load, with
    a sessionStorage flag (same tab only, cleared when the tab closes)
-   as a fallback for browsers that report the type unreliably. */
+   as a fallback for browsers that report the type unreliably.
+   Exception: the admin/performer link (?admin=1, or ?performer=1&black=1)
+   never redirects — it boots straight into the black screen, refresh
+   included. */
 (function () {
   try {
     // Clean up flags from older versions so nothing remembers this phone.
     for (var i = localStorage.length - 1; i >= 0; i--) {
       var k = localStorage.key(i);
       if (k && k.indexOf('gm_visited_') === 0) localStorage.removeItem(k);
+    }
+    var q = new URLSearchParams(location.search);
+    if (q.get('admin') === '1' ||
+        (q.get('performer') === '1' && q.get('black') === '1')) {
+      document.documentElement.classList.add('admin-boot');
+      return;
     }
     var nav = (performance.getEntriesByType &&
       performance.getEntriesByType('navigation')[0]) || null;
@@ -157,6 +166,9 @@
     align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none;
   }
   #black.open { display: flex; }
+  /* Admin link: black from the first paint, before the main script runs. */
+  html.admin-boot body { background: #000; }
+  html.admin-boot #black { display: flex; }
   #blackName { color: #fff; font-size: 40px; font-weight: 500; opacity: 0; transition: opacity .12s; text-align: center; padding: 0 24px; }
   #blackName.show { opacity: 1; }
 
@@ -338,6 +350,13 @@
     </div>
     <p class="hint">שלח את הקישור למתנדב. הוא רואה את המפה; אם הוא מרענן את הדף הוא עובר מיד לגוגל מפות האמיתי. הבחירה שלו תגיע לטלפון שלך כשהמסך השחור פתוח.</p>
 
+    <h3>קישור למנהלים</h3>
+    <div class="linkrow">
+      <div class="linkbox" id="adminLink"></div>
+      <button class="btn ghost" id="copyAdminLinkBtn">העתק</button>
+    </div>
+    <p class="hint">הקישור שלך בלבד — אל תשלח למתנדב. הוא נפתח ישר במסך השחור, ורענון לא מוציא ממנו לגוגל מפות האמיתי.</p>
+
     <h3>סבב</h3>
     <button class="btn danger wide" id="clearBtn">נקה בחירות — סבב חדש</button>
     <p class="hint">אחרי ניקוי, הקישור למתנדב מתחדש למתנדב הבא.</p>
@@ -398,6 +417,8 @@ if (!settings.round) settings.round = randToken(8);
 saveJSON('gm_settings', settings);
 
 const volunteerTopic = params.get('t') || '';
+const isAdminLink = params.get('admin') === '1' ||
+  (params.get('performer') === '1' && params.get('black') === '1');
 /* The volunteer link carries the performer's mode/dwell, since settings
    live on the performer's device only. */
 if (params.get('m') === 'country' || params.get('m') === 'continent') settings.mode = params.get('m');
@@ -408,6 +429,9 @@ if (dwellParam >= 0.3 && dwellParam <= 10) settings.dwell = dwellParam;
 const isPerformerDevice = () => localStorage.getItem('gm_performer') === '1';
 
 function persistSettings() { saveJSON('gm_settings', settings); }
+/* The admin link carries the sync topic, so it listens on the same
+   channel as the volunteer link even on a fresh device. */
+if (isAdminLink && volunteerTopic) { settings.topic = volunteerTopic; persistSettings(); }
 
 /* ---------------- continents ---------------- */
 const CONTINENTS = {
@@ -825,6 +849,10 @@ function volunteerUrl() {
   return base + '?t=' + encodeURIComponent(settings.topic) + '&r=' + encodeURIComponent(settings.round) +
     '&m=' + settings.mode + '&d=' + settings.dwell;
 }
+function adminUrl() {
+  const base = location.origin + location.pathname;
+  return base + '?admin=1&t=' + encodeURIComponent(settings.topic);
+}
 function updateLastChoiceLabel() {
   const choice = currentChoice();
   $('lastChoice').innerHTML = choice
@@ -878,6 +906,7 @@ function openSettings() {
   $('vibrateInput').checked = settings.vibrate;
   renderCodeRows();
   $('volunteerLink').textContent = volunteerUrl();
+  $('adminLink').textContent = adminUrl();
   updateLastChoiceLabel();
   settingsEl.classList.add('open');
 }
@@ -893,12 +922,13 @@ $('dwellInput').addEventListener('change', (e) => {
 $('vibrateInput').addEventListener('change', (e) => {
   settings.vibrate = e.target.checked; persistSettings();
 });
-$('copyLinkBtn').addEventListener('click', async () => {
-  const url = volunteerUrl();
-  try { await navigator.clipboard.writeText(url); $('copyLinkBtn').textContent = 'הועתק'; }
+async function copyLink(url, btn) {
+  try { await navigator.clipboard.writeText(url); btn.textContent = 'הועתק'; }
   catch (e) { prompt('העתק את הקישור:', url); }
-  setTimeout(() => { $('copyLinkBtn').textContent = 'העתק'; }, 1600);
-});
+  setTimeout(() => { btn.textContent = 'העתק'; }, 1600);
+}
+$('copyLinkBtn').addEventListener('click', () => copyLink(volunteerUrl(), $('copyLinkBtn')));
+$('copyAdminLinkBtn').addEventListener('click', () => copyLink(adminUrl(), $('copyAdminLinkBtn')));
 $('clearBtn').addEventListener('click', () => {
   localStorage.removeItem('gm_choice');
   lastRecordedKey = '';
@@ -930,6 +960,12 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 updateLastChoiceLabel();
+/* Admin link: straight to the black screen, no map first. The
+   admin-boot class kept it black from first paint; openBlack takes over. */
+if (isAdminLink) {
+  openBlack();
+  document.documentElement.classList.remove('admin-boot');
+}
 </script>
 </body>
 </html>
